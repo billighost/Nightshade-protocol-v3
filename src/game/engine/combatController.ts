@@ -6,6 +6,7 @@ import { computeMuzzleBasis } from '../effects/ballistics';
 import type { CombatVfxPool } from '../effects/vfxPool';
 import type { CyberpunkOperativeRig } from '../player';
 import type { EnemyHitZone } from '../enemies/core/types';
+import type { Floor05EncounterDirector } from '../enemies/floor05';
 import type { Floor06EncounterDirector } from '../enemies/floor06';
 import type { Floor07EncounterDirector } from '../enemies/floor07';
 import type { Floor08EncounterDirector } from '../enemies/floor08';
@@ -22,6 +23,7 @@ export interface CombatControllerDeps {
   floor08Director: Floor08EncounterDirector;
   floor07Director: Floor07EncounterDirector;
   floor06Director: Floor06EncounterDirector;
+  floor05Director: Floor05EncounterDirector;
   tutorialProps: Floor08TutorialProps;
   onTutorialRelayShot: () => void;
   showBanner: (text: string, duration?: number) => void;
@@ -147,17 +149,25 @@ export class CombatController {
     this.raycaster.setFromCamera(this.aimNdc, camera);
     this.raycaster.far = 55;
 
-    const { floor08Director, floor07Director, floor06Director, tutorialProps, onTutorialRelayShot } =
-      this.deps;
+    const {
+      floor08Director,
+      floor07Director,
+      floor06Director,
+      floor05Director,
+      tutorialProps,
+      onTutorialRelayShot,
+    } = this.deps;
     const activeFloorNum = hideout.getCurrentFloorMeta().number;
     const activeEnemyManager =
-      activeFloorNum === 6 && floor06Director.progression.liveCombatActive
-        ? floor06Director.manager
-        : activeFloorNum === 7 && floor07Director.progression.liveCombatActive
-          ? floor07Director.manager
-          : activeFloorNum === 8 && floor08Director.progression.liveCombatActive
-            ? floor08Director.manager
-            : null;
+      activeFloorNum === 5 && floor05Director.progression.liveCombatActive
+        ? floor05Director.manager
+        : activeFloorNum === 6 && floor06Director.progression.liveCombatActive
+          ? floor06Director.manager
+          : activeFloorNum === 7 && floor07Director.progression.liveCombatActive
+            ? floor07Director.manager
+            : activeFloorNum === 8 && floor08Director.progression.liveCombatActive
+              ? floor08Director.manager
+              : null;
 
     const enemyHitboxes = activeEnemyManager ? activeEnemyManager.activeHitboxes : [];
     const enemyHits =
@@ -416,6 +426,14 @@ export class CombatController {
           b.z,
           b.blastRadius + 1.2,
           155
+        );
+      } else if (floorNum === 5 && this.deps.floor05Director.progression.liveCombatActive) {
+        this.deps.floor05Director.manager.applyExplosiveSplash(
+          b.x,
+          b.y,
+          b.z,
+          b.blastRadius + 1.2,
+          165
         );
       }
 

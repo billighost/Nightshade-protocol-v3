@@ -233,7 +233,8 @@ export function TacticalHud({
         {/* Sculpted Halo/Souls Angled Boss Health Bar (no bulky web card!) */}
         {((hud.floorNumber === 8 && !hud.tutorial.active) ||
           hud.floorNumber === 7 ||
-          hud.floorNumber === 6) &&
+          hud.floorNumber === 6 ||
+          hud.floorNumber === 5) &&
           hud.floor08Encounter.activeBossHud && (
             <div
               className="w-[min(460px,46vw)] flex flex-col gap-1 mt-0.5"
@@ -624,7 +625,8 @@ export function TacticalHud({
       {/* LOWER-CENTER: Whisper-clean unboxed tactical weakpoint cue (cleanly bounded so it never touches corner clusters) */}
       {((hud.floorNumber === 8 && !hud.tutorial.active) ||
         hud.floorNumber === 7 ||
-        hud.floorNumber === 6) &&
+        hud.floorNumber === 6 ||
+        hud.floorNumber === 5) &&
         !hud.floor08Encounter.floorCleared &&
         hud.floor08Encounter.weakpointIntel && (
           <div

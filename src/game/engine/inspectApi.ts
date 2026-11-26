@@ -10,6 +10,7 @@ import { computeMuzzleBasis, computeRecoilCameraImpulse } from '../effects/balli
 import type { CombatVfxPool } from '../effects/vfxPool';
 import type { CyberpunkOperativeRig } from '../player';
 import type { EnemyHitZone } from '../enemies/core/types';
+import type { Floor05EncounterDirector } from '../enemies/floor05';
 import type { Floor06EncounterDirector } from '../enemies/floor06';
 import type { Floor07EncounterDirector } from '../enemies/floor07';
 import type { Floor08EncounterDirector } from '../enemies/floor08';
@@ -34,6 +35,7 @@ export interface InspectApiHost {
   floor08Director: Floor08EncounterDirector;
   floor07Director: Floor07EncounterDirector;
   floor06Director: Floor06EncounterDirector;
+  floor05Director: Floor05EncounterDirector;
   tutorial: Floor08TutorialMachine;
   hitReaction: PlayerHitReactionState;
   getLocomotion: () => LocomotionState;
@@ -333,6 +335,7 @@ export function installNightshadeInspectApi(host: InspectApiHost): void {
     },
     getEnemies: () => {
       const floorNum = host.hideout.getCurrentFloorMeta().number;
+      if (floorNum === 5) return host.floor05Director.manager.getInspectSnapshot();
       if (floorNum === 6) return host.floor06Director.manager.getInspectSnapshot();
       return floorNum === 7
         ? host.floor07Director.manager.getInspectSnapshot()
@@ -350,8 +353,18 @@ export function installNightshadeInspectApi(host: InspectApiHost): void {
       const l = host.getLocomotion();
       return host.floor06Director.getHudState(l.x, l.z);
     },
+    getFloor05Encounter: () => {
+      const l = host.getLocomotion();
+      return host.floor05Director.getHudState(l.x, l.z);
+    },
     spawnBossNow: () => {
       const floorNum = host.hideout.getCurrentFloorMeta().number;
+      if (floorNum === 5) {
+        const spawned = host.floor05Director.spawnFloorBossNow();
+        host.emitHud();
+        host.renderer.render(host.scene, host.camera);
+        return spawned ? 'f5_boss_apex_marauder' : null;
+      }
       if (floorNum === 6) {
         const spawned = host.floor06Director.spawnFloorBossNow();
         host.emitHud();
@@ -381,12 +394,20 @@ export function installNightshadeInspectApi(host: InspectApiHost): void {
       host.renderer.render(host.scene, host.camera);
       return spawned ? 'f6_boss_monolith_archon' : null;
     },
+    spawnFloor05BossNow: () => {
+      const spawned = host.floor05Director.spawnFloorBossNow();
+      host.emitHud();
+      host.renderer.render(host.scene, host.camera);
+      return spawned ? 'f5_boss_apex_marauder' : null;
+    },
     damageEnemy: (enemyId: string, damage: number, hitZone: EnemyHitZone = 'weakpoint') => {
-      const mgr = host.floor06Director.manager.getEnemyById(enemyId)
-        ? host.floor06Director.manager
-        : host.floor07Director.manager.getEnemyById(enemyId)
-          ? host.floor07Director.manager
-          : host.floor08Director.manager;
+      const mgr = host.floor05Director.manager.getEnemyById(enemyId)
+        ? host.floor05Director.manager
+        : host.floor06Director.manager.getEnemyById(enemyId)
+          ? host.floor06Director.manager
+          : host.floor07Director.manager.getEnemyById(enemyId)
+            ? host.floor07Director.manager
+            : host.floor08Director.manager;
       const e = mgr.getEnemyById(enemyId);
       if (!e) return null;
       if (hitZone === 'weakpoint' && e.config.weakpoint.requiresExposedWindow) {
@@ -447,6 +468,22 @@ export function installNightshadeInspectApi(host: InspectApiHost): void {
       const l = host.getLocomotion();
       return host.floor06Director.getHudState(l.x, l.z);
     },
+    clearAllFloor05Enemies: () => {
+      // Eliminate all 27 initial Floor 05 hostiles, trigger APEX ARENA MARAUDER, then eliminate APEX ARENA MARAUDER too!
+      for (let pass = 0; pass < 3; pass++) {
+        const list = [...host.floor05Director.manager.allEnemies];
+        for (const e of list) {
+          if (!e.state.alive) continue;
+          const pos = e.rig.getWeakpointWorldPos(tmpA);
+          host.floor05Director.manager.applyHit(e.id, 99999, 'body', pos, 1);
+        }
+        host.stepSimulation(0.05);
+      }
+      host.emitHud();
+      host.renderer.render(host.scene, host.camera);
+      const l = host.getLocomotion();
+      return host.floor05Director.getHudState(l.x, l.z);
+    },
     selectWeapon: (w: WeaponId) => {
       host.getWeaponState().activeWeapon = w;
       host.emitHud();
@@ -454,6 +491,7 @@ export function installNightshadeInspectApi(host: InspectApiHost): void {
     },
     focusEnemy: (enemyId: string, dist = 3.1, heightOffset = 1.25, angleOffset = 0.32) => {
       const e =
+        host.floor05Director.manager.getEnemyById(enemyId) ??
         host.floor06Director.manager.getEnemyById(enemyId) ??
         host.floor07Director.manager.getEnemyById(enemyId) ??
         host.floor08Director.manager.getEnemyById(enemyId);
@@ -5182,6 +5220,72 @@ export function installNightshadeInspectApi(host: InspectApiHost): void {
         vfx.update(0.04, host.camera.position);
       }
 
+      host.emitHud();
+      host.renderer.render(host.scene, host.camera);
+      return true;
+    },
+    showcaseFloor05Pose: (
+      enemyId: string,
+      mode:
+        | 'idle'
+        | 'sprint'
+        | 'windup'
+        | 'attack'
+        | 'stagger'
+        | 'dead'
+        | 'release' = 'idle',
+      variant = 0,
+      progress = 0.55,
+      phase: 1 | 2 = 1
+    ) => {
+      if (mode === 'release') {
+        host.floor05Director.manager.setShowcaseLock(null);
+        return true;
+      }
+      const e = host.floor05Director.manager.getEnemyById(enemyId);
+      if (!e) return false;
+      host.floor05Director.manager.setShowcaseLock(enemyId);
+      e.state.phase = phase;
+      const behavior =
+        mode === 'idle'
+          ? 'patrol'
+          : mode === 'sprint'
+            ? 'chase'
+            : mode === 'windup'
+              ? 'windup'
+              : mode === 'attack'
+                ? 'attack'
+                : mode === 'stagger'
+                  ? 'staggered'
+                  : 'dead';
+      const exposeWp = mode === 'windup' || mode === 'stagger' || phase === 2;
+      e.state.weakpoint.exposed = exposeWp;
+      e.state.weakpoint.broken = mode === 'stagger';
+      for (let i = 0; i < 18; i++) {
+        e.rig.updateAnimation({
+          dt: 0.04,
+          elapsed: 2.0 + i * 0.04,
+          behavior,
+          speedRatio: mode === 'sprint' ? 1.0 : mode === 'idle' ? 0 : 0.35,
+          localMoveX: 0,
+          localMoveZ: mode === 'sprint' ? 1.0 : 0,
+          aimPitch: 0,
+          attackProgress: mode === 'windup' || mode === 'attack' ? progress : 0,
+          attackVariant: variant,
+          flinchTimer: mode === 'stagger' ? 0.14 : 0,
+          flinchDirX: mode === 'stagger' ? 1 : 0,
+          staggerTimer: mode === 'stagger' ? 2.4 : 0,
+          deadProgress: mode === 'dead' ? 0.85 : 0,
+          weakpointExposed: exposeWp,
+          weakpointBroken: mode === 'stagger',
+          shieldActive: Boolean(e.config.startsWithShield) && mode !== 'stagger' && mode !== 'dead',
+          phase,
+          airborneHeight: e.config.id === 'acid_wyvern_construct' ? 2.6 : 0,
+        });
+      }
+      e.rig.root.position.set(e.spatial.x, e.spatial.y, e.spatial.z);
+      e.rig.root.rotation.y = e.spatial.yaw;
+      e.rig.root.updateMatrixWorld(true);
       host.emitHud();
       host.renderer.render(host.scene, host.camera);
       return true;

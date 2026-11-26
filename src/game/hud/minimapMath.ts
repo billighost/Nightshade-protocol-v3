@@ -212,6 +212,17 @@ export function extractFloorMinimapGeometry(
  * Spatial sector naming for Floor 08 (and clean fallback for Floors 01-07) displayed on the minimap collar.
  */
 export function resolveSectorName(floorNumber: number, x: number, z: number, fallbackFloorName: string): string {
+  if (floorNumber === 5) {
+    if (x <= -18 && z <= -10) return 'NW ORBITAL ARRAY';
+    if (x >= 18 && z <= -10) return 'NE WAR-COUNCIL';
+    if (x <= -18 && z >= 10) return 'SW REACTOR GALLERY';
+    if (x >= 18 && z >= 10) return 'SE ORDNANCE DEPOT';
+    if (x <= -18) return 'WEST SIM-DECK';
+    if (x >= 18) return 'EAST MECH-BAY';
+    if (z <= -10.4) return 'NORTH ARRIVAL';
+    if (z >= 10.4) return 'SOUTH EXTRACTION';
+    return 'WAR-PIT COLISEUM';
+  }
   if (floorNumber === 6) {
     if (x <= -18 && z >= 14) return 'SW ARMORY BUNKER';
     if (x <= -18 && z <= -8) return 'NW CRYO VAULT';

@@ -26,10 +26,20 @@ export type Floor06EnemyArchetypeId =
   | 'bunker_gravity_hound'
   | 'monolith_archon_boss';
 
+export type Floor05EnemyArchetypeId =
+  | 'plasma_spear_hoplite'
+  | 'leaping_carapace_stalker'
+  | 'arena_net_shooter'
+  | 'shield_chariot_brute'
+  | 'dual_cleaver_executioner'
+  | 'acid_wyvern_construct'
+  | 'apex_arena_marauder_boss';
+
 export type EnemyArchetypeId =
   | Floor08EnemyArchetypeId
   | Floor07EnemyArchetypeId
-  | Floor06EnemyArchetypeId;
+  | Floor06EnemyArchetypeId
+  | Floor05EnemyArchetypeId;
 
 export type EnemyTier = 'normal' | 'miniboss' | 'boss';
 
@@ -67,7 +77,18 @@ export type Floor06ZoneId =
   | 'f6_z7_nw_cryovault'
   | 'f6_z8_north_extraction';
 
-export type EnemyZoneId = Floor08ZoneId | Floor07ZoneId | Floor06ZoneId;
+export type Floor05ZoneId =
+  | 'f5_z1_arrival'
+  | 'f5_z2_coliseum'
+  | 'f5_z3_west_simdeck'
+  | 'f5_z4_east_mechbay'
+  | 'f5_z5_nw_orbital'
+  | 'f5_z6_ne_command'
+  | 'f5_z7_sw_reactor'
+  | 'f5_z8_se_ordnance'
+  | 'f5_z9_south_extraction';
+
+export type EnemyZoneId = Floor08ZoneId | Floor07ZoneId | Floor06ZoneId | Floor05ZoneId;
 
 export interface EnemyWeakpointConfig {
   id: string;

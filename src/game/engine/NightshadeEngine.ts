@@ -12,6 +12,11 @@ import type { GamePhase, HudSnapshot, WeaponId } from '../core/types';
 import { TacticalAudioEngine } from '../effects/audio';
 import { CombatVfxPool } from '../effects/vfxPool';
 import {
+  canUseFloor05ControlCenter,
+  Floor05EncounterDirector,
+  getFloor05RemainingHostilesTotal,
+} from '../enemies/floor05';
+import {
   canUseFloor06ControlCenter,
   Floor06EncounterDirector,
   getFloor06RemainingHostilesTotal,
@@ -103,6 +108,7 @@ export class NightshadeEngine {
   private readonly floor08Director: Floor08EncounterDirector;
   private readonly floor07Director: Floor07EncounterDirector;
   private readonly floor06Director: Floor06EncounterDirector;
+  private readonly floor05Director: Floor05EncounterDirector;
   private readonly tutorial = new Floor08TutorialMachine();
   private readonly tutorialProps = new Floor08TutorialProps();
   private readonly hitReaction = createPlayerHitReactionState();
@@ -360,6 +366,54 @@ export class NightshadeEngine {
     this.floor06Director.manager.setVisible(false);
     this.scene.add(this.floor06Director.group);
 
+    this.floor05Director = new Floor05EncounterDirector({
+      onPlayerHit: (dmg, fromPos, stagger) => this.applyPlayerHit(dmg, fromPos, stagger),
+      onWeakpointBreak: (_enemy, result, worldPos) => {
+        this.vfx.spawnExplosionImpact(worldPos, result.shieldShattered);
+        this.cameraRig.addTrauma(0.42);
+      },
+      onEnemyKilled: (enemy, worldPos) => {
+        this.vfx.spawnExplosionImpact(worldPos, enemy.state.tier !== 'normal');
+        this.audio.playImpact('explosion');
+        if (enemy.state.tier === 'miniboss') {
+          this.showFloorBanner(`ZONE MINI-BOSS ELIMINATED · ${enemy.config.displayName}`, 3.8);
+        }
+      },
+      onBossPhase2: (enemy) => {
+        this.audio.playBossAlert();
+        this.cameraRig.addTrauma(0.62);
+        this.showFloorBanner(`${enemy.config.displayName} · PHASE 2 APEX OVERDRIVE`, 4.2);
+      },
+      onBossSpawned: () => {
+        this.audio.playBossAlert();
+        this.cameraRig.addTrauma(0.72);
+      },
+      onFloorCleared: () => {
+        this.audio.playConsoleActivate();
+      },
+      onTelegraphAudio: (kind) => this.audio.playEnemyTelegraph(kind),
+      onFireAudio: (kind) => this.audio.playEnemyFire(kind),
+      onKatanaSlashAudio: (heavy) => this.audio.playKatanaSlash(heavy),
+      onKatanaWallCarveAudio: (heavy, worldPos) => {
+        this.audio.playKatanaWallCarve(heavy);
+        const d = Math.hypot(worldPos.x - this.locomotion.x, worldPos.z - this.locomotion.z);
+        if (d < 9.5) {
+          this.cameraRig.addTrauma(heavy ? 0.24 : 0.12);
+        }
+      },
+      onImpactVfx: (pos, isWp, isExp) => {
+        if (isExp) {
+          this.vfx.spawnExplosionImpact(pos, false);
+          this.audio.playBarrelExplosion();
+        } else {
+          this.vfx.spawnMetalImpact(pos, this.tmpNormal.set(0, 1, 0), isWp, isWp, 1.25);
+        }
+      },
+      onBanner: (text, duration) => this.showFloorBanner(text, duration),
+    });
+    this.floor05Director.manager.setVisible(false);
+    this.scene.add(this.floor05Director.group);
+
     this.combat = new CombatController({
       camera: this.camera,
       cameraRig: this.cameraRig,
@@ -370,6 +424,7 @@ export class NightshadeEngine {
       floor08Director: this.floor08Director,
       floor07Director: this.floor07Director,
       floor06Director: this.floor06Director,
+      floor05Director: this.floor05Director,
       tutorialProps: this.tutorialProps,
       onTutorialRelayShot: () => {
         if (this.tutorial.recordRelayShot()) {
@@ -426,6 +481,7 @@ export class NightshadeEngine {
       floor08Director: this.floor08Director,
       floor07Director: this.floor07Director,
       floor06Director: this.floor06Director,
+      floor05Director: this.floor05Director,
       tutorial: this.tutorial,
       hitReaction: this.hitReaction,
       getLocomotion: () => this.locomotion,
@@ -536,6 +592,7 @@ export class NightshadeEngine {
     this.floor08Director.resetToTutorialHold();
     this.floor07Director.reset();
     this.floor06Director.reset();
+    this.floor05Director.reset();
     this.fogGrids.clear();
     this.floorBannerText = null;
     this.floorBannerTimer = 0;
@@ -645,6 +702,7 @@ export class NightshadeEngine {
       this.floor07Director.manager.setVisible(true);
       this.floor08Director.manager.setVisible(false);
       this.floor06Director.manager.setVisible(false);
+      this.floor05Director.manager.setVisible(false);
       if (!this.floor07Director.progression.liveCombatActive) {
         this.floor07Director.startLiveCombat();
         this.audio.playBossAlert();
@@ -660,19 +718,40 @@ export class NightshadeEngine {
       this.floor06Director.manager.setVisible(true);
       this.floor07Director.manager.setVisible(false);
       this.floor08Director.manager.setVisible(false);
+      this.floor05Director.manager.setVisible(false);
       if (!this.floor06Director.progression.liveCombatActive) {
         this.floor06Director.startLiveCombat();
         this.audio.playBossAlert();
       } else {
         this.showFloorBanner(`FLOOR ${meta.code} · ${meta.name}`, 3.4);
       }
+    } else if (floor === 5) {
+      if (this.tutorial.active) {
+        this.tutorial.skip();
+        this.tutorial.consumeRespawnPending();
+        this.tutorialProps.setActive(false);
+      }
+      this.floor05Director.manager.setVisible(true);
+      this.floor06Director.manager.setVisible(false);
+      this.floor07Director.manager.setVisible(false);
+      this.floor08Director.manager.setVisible(false);
+      if (!this.floor05Director.progression.liveCombatActive) {
+        this.floor05Director.startLiveCombat();
+        this.audio.playBossAlert();
+      } else {
+        this.showFloorBanner(`FLOOR ${meta.code} · ${meta.name}`, 3.4);
+      }
     } else {
+      this.floor05Director.manager.setVisible(false);
       this.showFloorBanner(`FLOOR ${meta.code} · ${meta.name}`, 3.4);
     }
     this.emitHud();
   }
 
   private checkFloorControlCenterGate(floorNumber: number): { allowed: boolean; reason: string | null } {
+    if (floorNumber === 5) {
+      return canUseFloor05ControlCenter(this.floor05Director.progression);
+    }
     if (floorNumber === 6) {
       return canUseFloor06ControlCenter(this.floor06Director.progression);
     }
@@ -1077,6 +1156,7 @@ export class NightshadeEngine {
     const onFloor8 = curFloorNum === 8;
     const onFloor7 = curFloorNum === 7;
     const onFloor6 = curFloorNum === 6;
+    const onFloor5 = curFloorNum === 5;
     this.floor08Director.update(
       dt,
       this.elapsed,
@@ -1107,6 +1187,16 @@ export class NightshadeEngine {
       onFloor6,
       this.camera.position
     );
+    this.floor05Director.update(
+      dt,
+      this.elapsed,
+      this.tmpPlayerPos,
+      this.locomotion.grounded,
+      this.locomotion.rollTimer > 0,
+      this.hideout.activeCollisionWorld,
+      onFloor5,
+      this.camera.position
+    );
     const streamEvents = this.hideout.update(dt, this.elapsed, this.tmpPlayerPos, this.camera.position);
     for (let i = 0; i < streamEvents.length; i++) {
       const ev = streamEvents[i];
@@ -1117,6 +1207,9 @@ export class NightshadeEngine {
           this.audio.playBossAlert();
         } else if (ev.floor === 6 && !this.floor06Director.progression.liveCombatActive) {
           this.floor06Director.startLiveCombat();
+          this.audio.playBossAlert();
+        } else if (ev.floor === 5 && !this.floor05Director.progression.liveCombatActive) {
+          this.floor05Director.startLiveCombat();
           this.audio.playBossAlert();
         } else {
           this.showFloorBanner(`FLOOR ${meta.code} · ${meta.name}`, 3.5);
@@ -1386,6 +1479,7 @@ export class NightshadeEngine {
     const prog8 = this.floor08Director.progression;
     const prog7 = this.floor07Director.progression;
     const prog6 = this.floor06Director.progression;
+    const prog5 = this.floor05Director.progression;
     const gate = this.checkFloorControlCenterGate(floorNum);
     const controlCenterLocked = !gate.allowed;
     const floorExitOpen =
@@ -1397,7 +1491,9 @@ export class NightshadeEngine {
           ? getFloor07RemainingHostilesTotal(prog7)
           : floorNum === 6 && prog6.liveCombatActive
             ? getFloor06RemainingHostilesTotal(prog6)
-            : 0;
+            : floorNum === 5 && prog5.liveCombatActive
+              ? getFloor05RemainingHostilesTotal(prog5)
+              : 0;
 
     let title = 'TRAINING PROTOCOL';
     let subtext = 'FOLLOW IN-WORLD HOLO-STATIONS';
@@ -1411,7 +1507,8 @@ export class NightshadeEngine {
     const activeCombat =
       (floorNum === 8 && !this.tutorial.active && prog8.liveCombatActive && !prog8.floorCleared) ||
       (floorNum === 7 && prog7.liveCombatActive && !prog7.floorCleared) ||
-      (floorNum === 6 && prog6.liveCombatActive && !prog6.floorCleared);
+      (floorNum === 6 && prog6.liveCombatActive && !prog6.floorCleared) ||
+      (floorNum === 5 && prog5.liveCombatActive && !prog5.floorCleared);
 
     if (floorNum === 8 && this.tutorial.active) {
       title = 'PROVING PROTOCOL';
@@ -1420,16 +1517,21 @@ export class NightshadeEngine {
     } else if (activeCombat) {
       const isF7 = floorNum === 7;
       const isF6 = floorNum === 6;
-      const enemies = isF6
-        ? this.floor06Director.manager.allEnemies
-        : isF7
-          ? this.floor07Director.manager.allEnemies
-          : this.floor08Director.manager.allEnemies;
-      const remainingMiniBosses = isF6
-        ? prog6.remainingMiniBosses
-        : isF7
-          ? prog7.remainingMiniBosses
-          : prog8.remainingMiniBosses;
+      const isF5 = floorNum === 5;
+      const enemies = isF5
+        ? this.floor05Director.manager.allEnemies
+        : isF6
+          ? this.floor06Director.manager.allEnemies
+          : isF7
+            ? this.floor07Director.manager.allEnemies
+            : this.floor08Director.manager.allEnemies;
+      const remainingMiniBosses = isF5
+        ? prog5.remainingMiniBosses
+        : isF6
+          ? prog6.remainingMiniBosses
+          : isF7
+            ? prog7.remainingMiniBosses
+            : prog8.remainingMiniBosses;
 
       let focusBoss: (typeof enemies)[number] | null = null;
       let nearestMini: (typeof enemies)[number] | null = null;
@@ -1453,27 +1555,37 @@ export class NightshadeEngine {
       }
 
       if (focusBoss) {
-        title = isF6
-          ? 'VANQUISH THE MONOLITH ARCHON'
-          : isF7
-            ? 'VANQUISH TITAN-RIG "BASTION-VII"'
-            : 'VANQUISH COMMANDER KESTREL-08';
+        title = isF5
+          ? 'VANQUISH APEX ARENA MARAUDER'
+          : isF6
+            ? 'VANQUISH THE MONOLITH ARCHON'
+            : isF7
+              ? 'VANQUISH TITAN-RIG "BASTION-VII"'
+              : 'VANQUISH COMMANDER KESTREL-08';
         subtext =
           remainingHostilesTotal > 1
             ? `BOSS + ${remainingHostilesTotal - 1} HOSTILES LEFT`
-            : isF6
-              ? 'FLOOR 06 SOVEREIGN BOSS · MONOLITH CATHEDRAL'
-              : isF7
-                ? 'FLOOR 07 SIEGE BOSS · SPIRAL ROTUNDA'
-                : 'FLOOR 08 COMMANDER · MAIN HALL';
+            : isF5
+              ? 'FLOOR 05 SOVEREIGN CHAMPION · WAR-PIT COLISEUM'
+              : isF6
+                ? 'FLOOR 06 SOVEREIGN BOSS · MONOLITH CATHEDRAL'
+                : isF7
+                  ? 'FLOOR 07 SIEGE BOSS · SPIRAL ROTUNDA'
+                  : 'FLOOR 08 COMMANDER · MAIN HALL';
         accent = 'amber';
         targetWorld = {
           x: focusBoss.spatial.x,
-          y: focusBoss.spatial.y + (isF6 ? 4.1 : isF7 ? 3.85 : 2.55),
+          y: focusBoss.spatial.y + (isF5 ? 3.95 : isF6 ? 4.1 : isF7 ? 3.85 : 2.55),
           z: focusBoss.spatial.z,
         };
         wpKind = 'boss';
-        wpLabel = isF6 ? 'MONOLITH ARCHON' : isF7 ? 'BASTION-VII' : 'KESTREL-08';
+        wpLabel = isF5
+          ? 'APEX MARAUDER'
+          : isF6
+            ? 'MONOLITH ARCHON'
+            : isF7
+              ? 'BASTION-VII'
+              : 'KESTREL-08';
         wpSublabel = 'FLOOR BOSS';
         minimapTarget = { x: focusBoss.spatial.x, z: focusBoss.spatial.z, kind: 'boss' };
       } else if (nearestMini) {
@@ -1602,7 +1714,9 @@ export class NightshadeEngine {
           ? this.floor07Director.manager.allEnemies
           : floorNum === 6 && this.floor06Director.progression.liveCombatActive
             ? this.floor06Director.manager.allEnemies
-            : null;
+            : floorNum === 5 && this.floor05Director.progression.liveCombatActive
+              ? this.floor05Director.manager.allEnemies
+              : null;
 
     if (enemyList) {
       for (let i = 0; i < enemyList.length; i++) {
@@ -1744,11 +1858,13 @@ export class NightshadeEngine {
       minimap,
       tutorial: this.tutorial.getHudState(),
       floor08Encounter:
-        this.hideout.getCurrentFloorMeta().number === 6
-          ? this.floor06Director.getHudState(this.locomotion.x, this.locomotion.z)
-          : this.hideout.getCurrentFloorMeta().number === 7
-            ? this.floor07Director.getHudState(this.locomotion.x, this.locomotion.z)
-            : this.floor08Director.getHudState(this.locomotion.x, this.locomotion.z),
+        this.hideout.getCurrentFloorMeta().number === 5
+          ? this.floor05Director.getHudState(this.locomotion.x, this.locomotion.z)
+          : this.hideout.getCurrentFloorMeta().number === 6
+            ? this.floor06Director.getHudState(this.locomotion.x, this.locomotion.z)
+            : this.hideout.getCurrentFloorMeta().number === 7
+              ? this.floor07Director.getHudState(this.locomotion.x, this.locomotion.z)
+              : this.floor08Director.getHudState(this.locomotion.x, this.locomotion.z),
     });
   }
 
@@ -1763,6 +1879,7 @@ export class NightshadeEngine {
     this.floor08Director.dispose();
     this.floor07Director.dispose();
     this.floor06Director.dispose();
+    this.floor05Director.dispose();
     this.tutorialProps.dispose();
     this.hideout.dispose();
     this.playerRig.dispose();
